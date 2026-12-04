@@ -11,3 +11,7 @@ nimcache/
 # Sensitive config
 accounts.json
 !accounts.example.json
+
+tmp/
+*.tmp
+
