@@ -1,5 +1,6 @@
 import std/[asyncdispatch, times, strutils]
 import types, api
+import mini_ia
 
 type
   BotInstance* = ref object
@@ -82,7 +83,8 @@ proc runLoop*(self: BotInstance) {.async.} =
   # 1. Loop de Heartbeat da sessão
   proc heartbeatWorker() {.async.} =
     while self.running:
-      await sleepAsync(30000)
+      # Mini IA deste programa ajusta o heartbeat (sem dados: 30s, como antes).
+      await sleepAsync(novaMiniIaFarmbot().intervaloHeartbeatMs(MedidasFarmbot()))
       if self.running:
         discard await self.api.heartbeatSessionLease(self.holderId)
 
