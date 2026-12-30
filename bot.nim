@@ -1,4 +1,4 @@
-import std/[asyncdispatch, times, strutils]
+import std/[asyncdispatch, monotimes, times, strutils]
 import types, api
 import mini_ia
 
@@ -17,6 +17,7 @@ type
     logs*: seq[string]
     startTime*: Time
     holderId*: string
+    contasAtivas*: int  ## contas no processo (medida da mini IA)
 
 proc newBotInstance*(config: AccountConfig): BotInstance =
   new(result)
@@ -32,6 +33,7 @@ proc newBotInstance*(config: AccountConfig): BotInstance =
   result.logs = @[]
   result.startTime = getTime()
   result.holderId = newUUID4()
+  result.contasAtivas = 1
 
 proc addLog*(self: BotInstance, msg: string) =
   if self.logs.len >= 20:
@@ -82,11 +84,32 @@ proc runLoop*(self: BotInstance) {.async.} =
 
   # 1. Loop de Heartbeat da sessão
   proc heartbeatWorker() {.async.} =
+    # Mini IA deste programa ajusta o heartbeat (sem dados: 30s, como
+    # antes) e aprende com o resultado real de cada heartbeat:
+    # bom quando heartbeatSessionLease confirma a sessao, ruim
+    # quando falha. Medidas reais: falhas/oks recentes e latencia.
+    var ciclo = novoCicloAprendizadoFarmbot()
+    var falhasRecentes = 0
+    var heartbeatsOk = 0
+    var latenciaApiMs = 0.0
     while self.running:
-      # Mini IA deste programa ajusta o heartbeat (sem dados: 30s, como antes).
-      await sleepAsync(novaMiniIaFarmbot().intervaloHeartbeatMs(MedidasFarmbot()))
+      let medidas = MedidasFarmbot(
+        falhasHeartbeat: falhasRecentes.float,
+        latenciaApiMs: latenciaApiMs,
+        heartbeatsOk: heartbeatsOk.float,
+        contasAtivas: self.contasAtivas.float)
+      await sleepAsync(ciclo.ajusteDoCiclo(medidas))
       if self.running:
-        discard await self.api.heartbeatSessionLease(self.holderId)
+        let inicio = getMonoTime()
+        let ok = await self.api.heartbeatSessionLease(self.holderId)
+        latenciaApiMs = (getMonoTime() - inicio).inMilliseconds.float
+        if ok:
+          heartbeatsOk = min(5, heartbeatsOk + 1)
+          falhasRecentes = 0
+        else:
+          falhasRecentes = min(5, falhasRecentes + 1)
+          heartbeatsOk = 0
+        ciclo.fecharCiclo(ok)
 
   # 2. Loop de Campanha / Caça
   proc campaignWorker() {.async.} =

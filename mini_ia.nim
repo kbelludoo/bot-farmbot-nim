@@ -75,6 +75,32 @@ proc registrarResultado*(ia: var MiniIaFarmbot, m: MedidasFarmbot,
                   else: 0
   ia.gravarLog(m, funcionou)
 
+type
+  CicloAprendizadoFarmbot* = object
+    ## Liga o ajuste ao resultado real do ciclo que o usou:
+    ## ajusteDoCiclo guarda as medidas, fecharCiclo aprende com
+    ## o sinal real (heartbeat ok/falha) e grava no log.
+    ia*: MiniIaFarmbot
+    medidas: MedidasFarmbot
+    aguardando*: bool
+
+proc novoCicloAprendizadoFarmbot*(caminhoLog = "mini_ia.log"):
+    CicloAprendizadoFarmbot =
+  result.ia = novaMiniIaFarmbot(caminhoLog)
+
+proc ajusteDoCiclo*(c: var CicloAprendizadoFarmbot,
+                    m: MedidasFarmbot): int =
+  c.medidas = m
+  c.aguardando = true
+  c.ia.intervaloHeartbeatMs(m)
+
+proc fecharCiclo*(c: var CicloAprendizadoFarmbot, funcionou: bool) =
+  ## Sem ciclo aguardando nao aprende nada; falha de escrita do
+  ## log ja e engolida em gravarLog e nunca derruba o programa.
+  if c.aguardando:
+    c.aguardando = false
+    c.ia.registrarResultado(c.medidas, funcionou)
+
 proc empacotarTernario*(pesos: openArray[int]): seq[byte] =
   ## Pesos -1/0/+1 empacotados 5 por byte (base 3, 1,6 bit/peso).
   var i = 0
