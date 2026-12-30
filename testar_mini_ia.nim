@@ -61,3 +61,39 @@ suite "log persistente mini IA bot-farmbot-nim":
     writeFile(caminho, "lixo sem pesos\npesos=zz\npesos=\n")
     check novaMiniIaFarmbot(caminho).pesos == novaMiniIaFarmbot("").pesos
     removeFile(caminho)
+
+suite "aprendizado ligado no loop bot-farmbot-nim":
+  test "ciclo do loop grava bom/ruim no log e retoma pesos":
+    # Mesmo caminho do heartbeatWorker: ajusteDoCiclo com medidas
+    # reais, fecharCiclo com o sinal real do heartbeat.
+    let caminho = getTempDir() / "mini_ia_loop_teste_bot-farmbot-nim.log"
+    removeFile(caminho)
+    var ciclo = novoCicloAprendizadoFarmbot(caminho)
+    let medidas = MedidasFarmbot(falhasHeartbeat: 1.0,
+      latenciaApiMs: 250.0, heartbeatsOk: 3.0, contasAtivas: 2.0)
+    let ajuste = ciclo.ajusteDoCiclo(medidas)
+    check ajuste >= AjusteMinimo and ajuste <= AjusteMaximo
+    ciclo.fecharCiclo(true)   # heartbeat confirmou a sessao
+    ciclo.fecharCiclo(true)   # sem ciclo aguardando: nao grava de novo
+    discard ciclo.ajusteDoCiclo(medidas)
+    ciclo.fecharCiclo(false)  # heartbeat falhou
+    let linhas = readFile(caminho).splitLines()
+    var gravadas = 0
+    for l in linhas:
+      if l.len > 0: inc gravadas
+    check gravadas == 2
+    check "resultado=bom" in linhas[0]
+    check "resultado=ruim" in linhas[1]
+    check "entradas=0.200,0.125,0.600,0.500" in linhas[0]
+    var retomada = novaMiniIaFarmbot(caminho)
+    check retomada.pesos == ciclo.ia.pesos
+    echo "  loop: ajuste=", ajuste, " linhas=", gravadas,
+         " pesos=", ciclo.ia.pesos
+    removeFile(caminho)
+
+  test "falha de escrita do log nao derruba o ciclo":
+    var ciclo = novoCicloAprendizadoFarmbot(
+      getTempDir() / "mini_ia_sem_dir_xyz" / "mini_ia.log")
+    discard ciclo.ajusteDoCiclo(MedidasFarmbot(heartbeatsOk: 1.0))
+    ciclo.fecharCiclo(true)  # nao pode levantar excecao
+    check not ciclo.aguardando

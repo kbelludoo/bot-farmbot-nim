@@ -10,6 +10,8 @@ proc newSupervisor*(configs: seq[AccountConfig]): Supervisor =
   result.bots = @[]
   for cfg in configs:
     result.bots.add(newBotInstance(cfg))
+  for b in result.bots:
+    b.contasAtivas = result.bots.len
 
 proc startAll*(self: Supervisor) {.async.} =
   for b in self.bots:
